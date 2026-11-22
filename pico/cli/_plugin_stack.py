@@ -158,6 +158,7 @@ def maybe_build_memory_backend(
     config: "PicoConfig",
     *,
     registry: PluginRegistry | None = None,
+    state: Path | None = None,
 ) -> "MemoryBackend | None":
     """Construct the configured memory backend, if any.
 
@@ -188,7 +189,11 @@ def maybe_build_memory_backend(
     if name == _MYNA_BACKEND:
         _validate_myna_identity(registry)
     plugin_slice = _resolve_plugin_config_slice(registry, config, name)
-    services = ServiceLocator(workspace=workspace)
+    root, current = workspace.expanduser().resolve(), Path.cwd().resolve()
+    services = ServiceLocator(
+        workspace=workspace, state=state, memory_user_id=config.memory.user_id,
+        working_directory=current if current.is_relative_to(root) else root,
+    )
     backend = registry.build_memory_backend(
         name,
         config=plugin_slice,

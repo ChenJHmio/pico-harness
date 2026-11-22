@@ -21,7 +21,8 @@ class ExecTool(Tool):
 
     构造参数可设置默认 timeout、cwd、deny/allow regex、Workspace restriction、PATH append 与
     Executor。单调用 timeout 最大 600 秒，Registry 外层上限 660 秒只捕获 Executor 本身卡死；
-    输出经 Executor result 截到 10,000 字符。Direct 模式使用环境白名单，绝不把完整
+    独立使用时输出截到 10,000 字符；Runtime 设置 preserve_output 后由 Registry 先存原文再裁剪。
+    Direct 模式使用环境白名单，绝不把完整
     ``os.environ`` 交给执行器；Sandbox 模式在 VM 内包装 PATH，避免 Host credential 泄漏。
 
     Safety guard 是 best-effort，不替代 OS/VM 权限。危险 pattern、path traversal、Workspace 外
@@ -42,8 +43,10 @@ class ExecTool(Tool):
         restrict_to_workspace: bool = False,
         path_append: str = "",
         executor: SandboxExecutor | None = None,
+        preserve_output: bool = False,
     ):
         self.timeout = timeout
+        self.preserve_output = preserve_output
         self.working_dir = working_dir
         self.deny_patterns = deny_patterns or [
             r"\brm\s+-[rf]{1,2}\b",  # 匹配 rm -r、rm -rf、rm -fr
@@ -139,7 +142,7 @@ class ExecTool(Tool):
         except Exception as e:
             return f"Error executing command: {str(e)}"
         return ToolResult(
-            result.as_text(self._MAX_OUTPUT),
+            result.as_text(None if self.preserve_output else self._MAX_OUTPUT),
             failed=result.exit_code != 0,
         )
 

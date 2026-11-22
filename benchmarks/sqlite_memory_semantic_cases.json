@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "scope": "Development smoke cases for real local embeddings, not a held-out semantic benchmark.",
+  "facts": [
+    {"label": "old_database", "category": "decision", "key": "存储方式", "text": "项目数据保存在MongoDB中"},
+    {"label": "database", "category": "decision", "key": "存储方式", "text": "这个项目使用SQLite作为数据库"},
+    {"label": "language", "category": "preference", "key": "交流习惯", "text": "用户希望使用中文回答问题"},
+    {"label": "verification", "category": "convention", "key": "开发检查", "text": "每次改完代码都要运行测试"},
+    {"label": "permission", "category": "preference", "key": "改动协商", "text": "不要直接修改代码，先和用户沟通方案"},
+    {"label": "brief", "category": "preference", "key": "表达习惯", "text": "用户偏好简洁的回答，不要长篇大论"}
+  ],
+  "queries": [
+    {"id": "semantic_database", "query": "Which database technology is used?", "relevant": ["database"]},
+    {"id": "semantic_language", "query": "Please communicate in Chinese.", "relevant": ["language"]},
+    {"id": "semantic_verification", "query": "Always verify changes with tests.", "relevant": ["verification"]},
+    {"id": "hard_permission", "query": "Ask me for permission before making edits.", "relevant": ["permission"]},
+    {"id": "hard_brief", "query": "Keep your responses brief.", "relevant": ["brief"]},
+    {"id": "literal_language", "query": "交流习惯", "relevant": ["language"]},
+    {"id": "literal_verification", "query": "开发检查", "relevant": ["verification"]},
+    {"id": "weather", "query": "What will the weather be tomorrow?", "relevant": []},
+    {"id": "server_ram", "query": "How much RAM does the server have?", "relevant": []},
+    {"id": "password", "query": "What is the database password?", "relevant": []},
+    {"id": "port", "query": "数据库端口是多少？", "relevant": []},
+    {"id": "secret", "query": "模型API密钥是什么？", "relevant": []}
+  ]
+}

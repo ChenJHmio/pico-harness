@@ -101,7 +101,8 @@ def test_runtime_assembly_preserves_config_and_plugin_parity(
         lambda cfg: calls.append(("registry", cfg)) or registry,
     )
 
-    def _build_backend(workspace, cfg, *, registry=None):
+    def _build_backend(workspace, cfg, *, registry=None, state=None):
+        assert state == workspace == tmp_path
         calls.append(("backend", registry))
         return backend
 

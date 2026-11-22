@@ -19,7 +19,9 @@ from typing import Any
 from loguru import logger
 
 from pico.agent.tools.base import ToolResult
+from pico.agent.tools.execution import ToolExecutionContext
 from pico.agent.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
+from pico.agent.tools.output_store import OUTPUT_META_KEY, ToolOutputStore, output_io, text_tokens
 from pico.agent.tools.registry import ToolRegistry
 from pico.agent.tools.shell import ExecTool
 from pico.agent.tools.web import WebFetchTool, WebSearchTool
@@ -82,12 +84,17 @@ class SubagentManager:
         max_concurrent: int = 4,
         max_spawns_per_hour: int = 30,
         state: Path | None = None,
+        output_store: ToolOutputStore | None = None,
+        output_sessions=None,
     ):
         from pico.config.schema import ExecToolConfig
 
         self.provider = provider
         self.workspace = workspace
         self.state = state or workspace
+        self.output_store = output_store or ToolOutputStore(self.state)
+        self._owns_output_store = output_store is None
+        self.output_sessions = output_sessions
         # Spine submit 延迟绑定。调度器在构建时绑定所属事件循环，并于各入口的运行循环内构建；
         # 而本管理器在 AgentLoop.__init__ 的同步前导阶段构建。任何通知前通过 set_submit 连接，
         # 结果重新注入时提交一个来源为 SUBAGENT 的 Turn。
@@ -196,7 +203,22 @@ class SubagentManager:
             logger.error("Subagent [{}] failed: {}", task_id, e)
             outcome = SubagentOutcome(SubagentStatus.FAILED, f"Error: {str(e)}")
 
-        await self._announce_result(task_id, label, task, outcome.result, origin, outcome.status)
+        result_text = self.output_store.safe_text(outcome.result)
+        if len(result_text) > 12000 or text_tokens(result_text) > self.output_store.preview_tokens:
+            def capture_summary() -> str:
+                try:
+                    metadata = self.output_store.save(
+                        result_text,
+                        session_key=origin.get("session_key") or f"{origin['channel']}:{origin['chat_id']}",
+                        tool_name="subagent_result", call_id=task_id, failed=outcome.failed,
+                    )
+                    return self.output_store.preview(result_text, metadata)
+                except Exception:
+                    return self.output_store.unavailable_preview(result_text, failed=outcome.failed)
+
+            result_text = await output_io(capture_summary)
+        outcome = SubagentOutcome(outcome.status, result_text)
+        await self._announce_result(task_id, label, task, result_text, origin, outcome.status)
         return outcome
 
     async def _run_subagent_inner(
@@ -209,7 +231,8 @@ class SubagentManager:
     ) -> SubagentOutcome:
         try:
             # 构建子 Agent 工具，不包含 message 和 spawn
-            tools = ToolRegistry()
+            tools = ToolRegistry(output_store=self.output_store, output_sessions=self.output_sessions)
+            session_key = origin.get("session_key") or f"{origin['channel']}:{origin['chat_id']}"
             allowed_dir = self.workspace if self.restrict_to_workspace else None
             tools.register(ReadFileTool(workspace=self.workspace, allowed_dir=allowed_dir))
             tools.register(WriteFileTool(workspace=self.workspace, allowed_dir=allowed_dir))
@@ -222,6 +245,7 @@ class SubagentManager:
                     restrict_to_workspace=self.restrict_to_workspace,
                     path_append=self.exec_config.path_append,
                     executor=executor,
+                    preserve_output=True,
                 )
             )
             tools.register(WebSearchTool(api_key=self.brave_api_key, proxy=self.web_proxy))
@@ -264,17 +288,24 @@ class SubagentManager:
                         logger.debug(
                             "Subagent [{}] executing: {} with arguments: {}", task_id, tool_call.name, args_str
                         )
-                        result = await tools.execute(tool_call.name, tool_call.arguments, tool_call.id)
+                        result = await tools.execute(
+                            tool_call.name, tool_call.arguments, tool_call.id,
+                            context=ToolExecutionContext(
+                                call_id=tool_call.id, session_key=session_key,
+                                iteration=iteration, origin="subagent",
+                            ),
+                        )
                         # 子 Agent 循环同样是不可信数据路径，需像主循环的 add_tool_result 一样
                         # 对工具输出设置边界。
-                        messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": tool_call.id,
-                                "name": tool_call.name,
-                                "content": wrap_untrusted(result, source=tool_call.name),
-                            }
-                        )
+                        message = {
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "name": tool_call.name,
+                            "content": wrap_untrusted(result, source=tool_call.name),
+                        }
+                        if result.output_metadata:
+                            message[OUTPUT_META_KEY] = dict(result.output_metadata)
+                        messages.append(message)
                 else:
                     final_result = response.content
                     break
@@ -391,6 +422,15 @@ Stay focused on the assigned task. Your final response will be reported back to 
             parts.append(f"## Skills\n\nRead SKILL.md with read_file to use a skill.\n\n{skills_summary}")
 
         return "\n\n".join(parts)
+
+    async def close(self) -> None:
+        tasks = [task for task in self._running_tasks.values() if not task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if self._owns_output_store:
+            self.output_store.close()
 
     async def cancel_by_session(self, session_key: str) -> int:
         """取消指定 Session 的全部 Running Subagents，并返回取消数量。

@@ -55,7 +55,7 @@ def _trace_spans(trace_dir: Path) -> list[dict]:
     log = trace_dir / "logs" / "audit-spans.log"
     if not log.exists():
         return []
-    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 async def _settle(predicate, *, tries: int = 2000) -> None:
@@ -66,10 +66,10 @@ async def _settle(predicate, *, tries: int = 2000) -> None:
     raise AssertionError("condition never reached")
 
 
-def _make_manager(max_concurrent: int) -> SubagentManager:
+def _make_manager(max_concurrent: int, workspace: Path = Path("/tmp")) -> SubagentManager:
     return SubagentManager(
         provider=_StubProvider(),
-        workspace=Path("/tmp"),
+        workspace=workspace,
         max_concurrent=max_concurrent,
     )
 
@@ -432,7 +432,7 @@ async def test_executor_exit_failure_announces_one_final_failure(monkeypatch, tm
     assert run_span["status"] == {"code": "ERROR", "message": "failed"}
 
 
-def test_build_subagent_prompt_does_not_start_skill_watcher(monkeypatch):
+def test_build_subagent_prompt_does_not_start_skill_watcher(monkeypatch, tmp_path):
     """_build_subagent_prompt uses a transient ContextBuilder just for
     _build_runtime_context; it must not leave a skill-catalog file watcher
     running behind it (one leaked watchfiles/inotify thread per spawn)."""
@@ -447,7 +447,7 @@ def test_build_subagent_prompt_does_not_start_skill_watcher(monkeypatch):
 
     monkeypatch.setattr(context_mod.ContextBuilder, "__init__", _spy_init)
 
-    mgr = _make_manager(max_concurrent=1)
+    mgr = _make_manager(max_concurrent=1, workspace=tmp_path)
     mgr._build_subagent_prompt()
 
     assert calls == [False]

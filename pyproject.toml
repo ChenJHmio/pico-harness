@@ -30,6 +30,8 @@ dependencies = [
     "json-repair>=0.30.0",
     # Token 估算是运行时直接提供的功能，应与供应商碰巧安装的分词器依赖保持独立。
     "tiktoken>=0.7.0,<1.0.0",
+    # Bounded regex search/redaction must not rely on an incidental transitive dependency.
+    "regex>=2024.0.0",
     "questionary>=2.0.0,<3.0.0",
     "watchfiles>=0.21,<2.0",
     "tomli-w>=1.2.0",
@@ -48,6 +50,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+memory-embeddings = ["fastembed>=0.9.1,<1.0"]
 channel-feishu = ["lark-oapi>=1.5.0,<2.0.0"]
 channel-wecom = ["wecom-aibot-sdk-python>=0.1.5"]
 channel-qq = ["qq-botpy>=1.2.0,<2.0.0"]

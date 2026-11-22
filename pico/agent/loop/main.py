@@ -40,6 +40,7 @@ from pico.agent.tools.execution import ToolExecution, ToolExecutionContext, Tool
 from pico.agent.tools.file_search import FindTool, GrepTool
 from pico.agent.tools.filesystem import EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from pico.agent.tools.message import MessageTool
+from pico.agent.tools.output_store import OUTPUT_META_KEY, ToolOutputStore, compact_output_notice
 from pico.agent.tools.registry import ToolRegistry
 from pico.agent.tools.shell import ExecTool
 from pico.agent.tools.skill import SkillReadTool
@@ -340,7 +341,8 @@ class AgentLoop:
         # 供 BCP 等需要严格工具子集的评测框架使用。
         self._disabled_tools = set(disabled_tools or [])
         self._tool_search_config = tool_search_config
-        self.tools = ToolRegistry()
+        self.tool_outputs = ToolOutputStore(self.state)
+        self.tools = ToolRegistry(output_store=self.tool_outputs, output_sessions=self.sessions)
 
         # Context Engine 是唯一的 ContextAssembler。在 self.tools 之后于此构建，使工厂能将
         # ``self.tools.get_definitions`` 捕获为延迟可调用对象；真正的工具注册表内容
@@ -405,6 +407,8 @@ class AgentLoop:
             provider=self.provider,
             workspace=workspace,
             state=self.state,
+            output_store=self.tool_outputs,
+            output_sessions=self.sessions,
             model=self.model,
             brave_api_key=brave_api_key,
             jina_api_key=jina_api_key,
@@ -539,6 +543,7 @@ class AgentLoop:
                 restrict_to_workspace=self.restrict_to_workspace,
                 path_append=self.exec_config.path_append,
                 executor=self._executor,
+                preserve_output=True,
             )
         )
         self.tools.register(WebSearchTool(api_key=self.brave_api_key, proxy=self.web_proxy))
@@ -1125,7 +1130,8 @@ class AgentLoop:
         中途增长通常来自累积的 ``role="tool"`` 输出。方法保留最近
         `_SHRINK_KEEP_RECENT_TOOL_RESULTS` 条完整结果，把更旧且非空的正文替换成固定占位符；
         System、User、Assistant 推理以及消息顺序保持不变。它基于输入生成新列表和复制后的
-        被改消息，不额外调用 LLM，因此收缩是确定且可计数的。
+        被改消息，不额外调用 LLM，因此收缩是确定且可计数的。有持久化引用的结果保留读取提示，
+        旧版无引用结果仍使用原占位符；不重复压缩已省略的结果。
 
         返回 ``(new_messages, num_elided)``。当 ``num_elided == 0`` 时没有值得省略的旧结果，
         调用方不应靠相同重试期待窗口变小；原列表会直接返回。该机制保留最新操作现场，但
@@ -1139,9 +1145,15 @@ class AgentLoop:
         shrunk: list[dict] = []
         elided = 0
         for i, m in enumerate(messages):
-            if i in elide and m.get("content") and m.get("content") != placeholder:
+            if (
+                i in elide and m.get("content") and m.get("content") != placeholder
+                and not m.get("_tool_output_elided")
+            ):
                 clean = dict(m)
-                clean["content"] = placeholder
+                metadata = m.get(OUTPUT_META_KEY)
+                clean["content"] = compact_output_notice(metadata) if metadata else placeholder
+                if metadata:
+                    clean["_tool_output_elided"] = True
                 shrunk.append(clean)
                 elided += 1
             else:
@@ -1686,7 +1698,8 @@ class AgentLoop:
 
         `_close_lock` 让并发关闭串行化，`_closed` 使重复调用成为 no-op。首次关闭先执行
         `begin_close`，同步封住新个性化任务并取消旧任务；随后用 `gather(...,
-        return_exceptions=True)` 等待其完成，最后调用 `close_mcp` 释放 MCP 与 Sandbox。
+        return_exceptions=True)` 等待其完成，收敛子 Agent，再调用 `close_mcp`
+        释放 MCP 与 Sandbox，最后释放工具输出 Store 的运行租约。
         只有这些步骤结束后才把实例标记为已关闭，避免 cleanup 尚未完成就对外宣称终止。
         """
         async with self._close_lock:
@@ -1696,7 +1709,14 @@ class AgentLoop:
             tasks = tuple(self._personalization_tasks)
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
+            subagents = getattr(self, "subagents", None)
+            close_subagents = getattr(type(subagents), "close", None)
+            if close_subagents is not None:
+                await close_subagents(subagents)
             await self.close_mcp()
+            outputs = getattr(self, "tool_outputs", None)
+            if isinstance(outputs, ToolOutputStore):
+                outputs.close()
             self._closed = True
 
     def stop(self) -> None:
@@ -2065,6 +2085,9 @@ class AgentLoop:
         for index, m in enumerate(messages[skip:]):
             entry = dict(m)
             role, content = entry.get("role"), entry.get("content")
+            if role == "tool" and isinstance(content, str):
+                content = self.tool_outputs.safe_text(content)
+                entry["content"] = content
             if origin is Origin.SUBAGENT and index == 0 and role == "user":
                 continue
             if entry.get("_recovery_synthetic"):
@@ -2072,7 +2095,19 @@ class AgentLoop:
             if role == "assistant" and not content and not entry.get("tool_calls"):
                 continue  # 跳过空助手消息——它们会污染会话上下文
             if role == "tool" and isinstance(content, str) and len(content) > self._TOOL_RESULT_MAX_CHARS:
-                entry["content"] = content[: self._TOOL_RESULT_MAX_CHARS] + "\n... (truncated)"
+                # Legacy/injected messages may bypass the new Registry capture path.
+                # Capture their available text before shortening the session copy.
+                try:
+                    metadata = entry.get(OUTPUT_META_KEY) or self.tool_outputs.save(
+                        content, session_key=session.key, tool_name=entry.get("name", "unknown"),
+                        call_id=entry.get("tool_call_id"), failed=None,
+                    )
+                    entry[OUTPUT_META_KEY] = metadata
+                    entry["content"] = compact_output_notice(metadata)
+                    entry["_tool_output_elided"] = True
+                except Exception as exc:
+                    entry["content"] = self.tool_outputs.unavailable_preview(content)
+                    entry["_tool_output_storage_error"] = str(exc)
             elif role == "user":
                 if isinstance(content, str) and content.startswith(ContextBuilder._RUNTIME_CONTEXT_TAG):
                     # 去除运行时上下文前缀，只保留用户文本。

@@ -1,0 +1,99 @@
+[plugin]
+id = "sqlite"
+version = "0.1.0"
+display_name = "Local SQLite factual memory"
+# Bundled with the host; also usable from an uninstalled source checkout.
+bundled = true
+enabled_by_default = true
+
+[[plugin.contributes.memory_backends]]
+name = "sqlite"
+factory = "pico.plugin.memory.sqlite.backend:make_backend"
+
+[plugin.config_schema]
+type = "object"
+additionalProperties = false
+
+[plugin.config_schema.properties.database]
+type = ["string", "null"]
+description = "Database path; relative paths resolve from the runtime state directory."
+
+[plugin.config_schema.properties.recall_max_tokens]
+type = "integer"
+minimum = 128
+maximum = 8192
+default = 1500
+
+[plugin.config_schema.properties.max_fact_chars]
+type = "integer"
+minimum = 64
+maximum = 16000
+default = 2000
+
+[plugin.config_schema.properties.max_facts_per_store]
+type = "integer"
+minimum = 1
+maximum = 256
+default = 32
+
+[plugin.config_schema.properties.persistent_max_tokens]
+type = "integer"
+minimum = 128
+maximum = 8192
+default = 512
+
+[plugin.config_schema.properties.persistent_max_items]
+type = "integer"
+minimum = 1
+maximum = 100
+default = 8
+
+[plugin.config_schema.properties.embedding]
+type = "object"
+description = "Optional local FastEmbed semantic lane; disabled by default."
+additionalProperties = false
+
+[plugin.config_schema.properties.embedding.properties.enabled]
+type = "boolean"
+default = false
+
+[plugin.config_schema.properties.embedding.properties.model]
+type = "string"
+default = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+[plugin.config_schema.properties.embedding.properties.cache_dir]
+type = ["string", "null"]
+
+[plugin.config_schema.properties.embedding.properties.allow_download]
+type = "boolean"
+default = false
+
+[plugin.config_schema.properties.embedding.properties.threads]
+type = "integer"
+minimum = 1
+maximum = 16
+default = 2
+
+[plugin.config_schema.properties.embedding.properties.min_similarity]
+type = "number"
+minimum = -1
+maximum = 1
+default = 0.55
+
+[plugin.config_schema.properties.embedding.properties.candidate_limit]
+type = "integer"
+minimum = 1
+maximum = 200
+default = 20
+
+[plugin.config_schema.properties.embedding.properties.max_scan_vectors]
+type = "integer"
+minimum = 1
+maximum = 100000
+default = 10000
+
+[plugin.config_schema.properties.embedding.properties.batch_size]
+type = "integer"
+minimum = 1
+maximum = 256
+default = 32

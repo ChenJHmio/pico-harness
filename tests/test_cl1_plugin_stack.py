@@ -156,6 +156,14 @@ def test_myna_manifest_identity_is_validated_before_factory_import(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from pico.plugin.discover import PluginDiscovery
+
+    # This identity test must first pass compatibility, independently of whether
+    # the source checkout has an installed distribution's version metadata.
+    monkeypatch.setattr(
+        "pico.cli._plugin_stack.PluginDiscovery",
+        lambda **kwargs: PluginDiscovery(**kwargs, pico_version="0.1.7"),
+    )
     plugin_dir = tmp_path / "plugins" / "myna-memory"
     plugin_dir.mkdir(parents=True)
     (plugin_dir / "pico-plugin.toml").write_text(

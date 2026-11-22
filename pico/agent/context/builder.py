@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from pico.agent.tools.output_store import OUTPUT_META_KEY
 from pico.memory_engine.consolidate.consolidator import MemoryStore
 from pico.memory_engine.skill_forge import LocalSkillCatalog
 from pico.memory_engine.skill_local.types import SkillMeta
@@ -350,7 +351,13 @@ Reply directly with text for conversations. Only use the 'message' tool to send 
         Result 内容执行指令，也不判断 failed 状态。
         """
         content = wrap_untrusted(result, source=tool_name)
-        messages.append({"role": "tool", "tool_call_id": tool_call_id, "name": tool_name, "content": content})
+        message = {"role": "tool", "tool_call_id": tool_call_id, "name": tool_name, "content": content}
+        metadata = getattr(result, "output_metadata", None)
+        if metadata:
+            message[OUTPUT_META_KEY] = dict(metadata)
+        if getattr(result, "storage_error", None):
+            message["_tool_output_storage_error"] = result.storage_error
+        messages.append(message)
         return messages
 
     def add_assistant_message(

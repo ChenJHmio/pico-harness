@@ -830,6 +830,16 @@ def tool_call(span, bound: dict[str, Any], result: Any, exc: BaseException | Non
             }
         )
     span.set({"tool.duration_ms": span.elapsed_ms()})
+    output_metadata = getattr(result, "output_metadata", None)
+    if isinstance(output_metadata, dict):
+        span.set({
+            "tool.output_ref": output_metadata.get("result_ref"),
+            "tool.output_sha256": output_metadata.get("sha256"),
+            "tool.output_bytes": output_metadata.get("byte_count"),
+        })
+    storage_error = getattr(result, "storage_error", None)
+    if storage_error:
+        span.set({"tool.output_storage_error": storage_error})
     span.artifact("tool.input", {"name": name, "params": params})
     span.artifact("tool.output", {"result": result})
     if exc is None and result_failed:

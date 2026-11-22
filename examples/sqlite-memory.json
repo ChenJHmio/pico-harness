@@ -1,0 +1,16 @@
+{
+  "memory": {
+    "backend": "sqlite",
+    "user_id": "default",
+    "memory_top_k": 5
+  },
+  "plugins": {
+    "config": {
+      "sqlite": {
+        "recall_max_tokens": 1500,
+        "max_fact_chars": 2000,
+        "max_facts_per_store": 32
+      }
+    }
+  }
+}

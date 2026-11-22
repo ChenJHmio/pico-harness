@@ -33,6 +33,15 @@ class ServiceLocator:
     workspace: Path
     """Plugin Operates On 的 Workspace Root Path；是否可写仍取决于 Host Filesystem 权限。"""
 
+    state: Path | None = None
+    """Host-owned state root, when supplied; persistent backends must not confuse it with source files."""
+
+    memory_user_id: str = "default"
+    """Trusted user identity used by the host's recall path; binds store() to the same owner."""
+
+    working_directory: Path | None = None
+    """Host-selected current directory within workspace, for directory-scoped memory."""
+
 
 @dataclass(frozen=True)
 class PluginContext:

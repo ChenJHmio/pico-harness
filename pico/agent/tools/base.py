@@ -21,10 +21,24 @@ class ToolResult(str):
     """
 
     failed: bool
+    output_metadata: dict[str, Any] | None
+    storage_error: str | None
+    output_page: bool
 
-    def __new__(cls, value: object = "", *, failed: bool = False):
+    def __new__(
+        cls,
+        value: object = "",
+        *,
+        failed: bool = False,
+        output_metadata: dict[str, Any] | None = None,
+        storage_error: str | None = None,
+        output_page: bool = False,
+    ):
         result = super().__new__(cls, str(value))
         result.failed = failed
+        result.output_metadata = output_metadata
+        result.storage_error = storage_error
+        result.output_page = output_page
         return result
 
 

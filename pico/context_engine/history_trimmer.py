@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from pico.agent.tools.output_store import OUTPUT_META_KEY
 from pico.providers.base import LLMProvider
 from pico.utils.helpers import estimate_prompt_tokens_chain
 
@@ -33,6 +34,11 @@ _ALLOWED_KEYS = {
     "name",
     "reasoning_content",
     "thinking_blocks",
+    # Runtime-only fields survive selection/compaction. Provider adapters strip
+    # them at their existing request whitelist, before sending network payloads.
+    OUTPUT_META_KEY,
+    "_tool_output_elided",
+    "_tool_output_storage_error",
 }
 
 

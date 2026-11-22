@@ -37,6 +37,11 @@ class RuntimeAssembly:
     _close_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     async def start_memory_backend(self) -> bool:
+        from pico.agent.tools.output_store import ToolOutputStore, output_io
+
+        outputs = getattr(self.agent_loop, "tool_outputs", None)
+        if isinstance(outputs, ToolOutputStore):
+            await output_io(outputs.activate)
         if self.backend is None:
             return True
         if self._backend_start_attempted:
@@ -147,6 +152,7 @@ def assemble_runtime(
             paths.workspace,
             pico_config,
             registry=plugin_registry,
+            state=paths.state,
         )
         plugin_tools = build_plugin_tools(
             paths.workspace,

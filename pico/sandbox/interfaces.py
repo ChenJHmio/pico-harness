@@ -34,7 +34,7 @@ class ExecResult:
     stderr: str
     exit_code: int
 
-    def as_text(self, max_chars: int = 10_000) -> str:
+    def as_text(self, max_chars: int | None = 10_000) -> str:
         parts = []
         if self.stdout:
             parts.append(self.stdout)
@@ -42,7 +42,7 @@ class ExecResult:
             parts.append(f"STDERR:\n{self.stderr}")
         parts.append(f"\nExit code: {self.exit_code}")
         result = "\n".join(parts)
-        if len(result) > max_chars:
+        if max_chars is not None and len(result) > max_chars:
             half = max_chars // 2
             result = result[:half] + f"\n\n... ({len(result) - max_chars:,} chars truncated) ...\n\n" + result[-half:]
         return result

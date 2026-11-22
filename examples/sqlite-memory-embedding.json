@@ -1,0 +1,20 @@
+{
+  "memory": {
+    "backend": "sqlite",
+    "user_id": "default",
+    "memory_top_k": 5
+  },
+  "plugins": {
+    "config": {
+      "sqlite": {
+        "recall_max_tokens": 1500,
+        "embedding": {
+          "enabled": true,
+          "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+          "allow_download": true,
+          "min_similarity": 0.55
+        }
+      }
+    }
+  }
+}

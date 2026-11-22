@@ -147,4 +147,15 @@ class MemoryBackend(Protocol):
         ...
 
 
-__all__ = ["Memory", "MemoryBackend"]
+@runtime_checkable
+class PersistentMemoryBackend(Protocol):
+    """Optional extension for query-independent, separately budgeted agreements.
+
+    Existing backends need only implement MemoryBackend. Scope, provenance,
+    freshness and budget enforcement remain the implementing backend's job.
+    """
+
+    async def persistent_memories(self, *, user_id: str) -> list[Memory]: ...
+
+
+__all__ = ["Memory", "MemoryBackend", "PersistentMemoryBackend"]

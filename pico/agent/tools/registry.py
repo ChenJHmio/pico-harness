@@ -10,7 +10,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pico.agent.tools.base import Tool, ToolResult
 from pico.agent.tools.execution import (
@@ -20,6 +20,9 @@ from pico.agent.tools.execution import (
     ToolInvocation,
 )
 from pico.tracing import semconv, trace
+
+if TYPE_CHECKING:
+    from pico.agent.tools.output_store import ToolOutputStore
 
 ToolStartCallback = Callable[[ToolInvocation], Awaitable[None]]
 ToolCompleteCallback = Callable[[ToolExecution], Awaitable[None]]
@@ -42,11 +45,22 @@ class ToolRegistry:
     DEFAULT_TOOL_TIMEOUT_S = 300.0
     DEFAULT_MAX_PARALLEL = 4
 
-    def __init__(self, *, max_parallel: int = DEFAULT_MAX_PARALLEL):
+    def __init__(
+        self,
+        *,
+        max_parallel: int = DEFAULT_MAX_PARALLEL,
+        output_store: "ToolOutputStore | None" = None,
+        output_sessions=None,
+    ):
         if max_parallel < 1:
             raise ValueError("max_parallel must be positive")
         self._tools: dict[str, Tool] = {}
         self._max_parallel = max_parallel
+        self.output_store = output_store
+        if output_store is not None:
+            from pico.agent.tools.read_tool_result import ReadToolResultTool
+
+            self.register(ReadToolResultTool(output_store, output_sessions))
 
     def register(self, tool: Tool, *, replace: bool = False) -> None:
         """按稳定名称注册一个 Tool，并显式控制同名覆盖。
@@ -148,18 +162,47 @@ class ToolRegistry:
                     timeout=ceiling,
                 )
 
-            if isinstance(result, ToolResult):
-                return result
-            if isinstance(result, str) and result.startswith("Error"):
-                return ToolResult(result + _hint, failed=True)
-            return ToolResult(result)
+            if not isinstance(result, ToolResult):
+                result = (
+                    ToolResult(result + _hint, failed=True)
+                    if isinstance(result, str) and result.startswith("Error")
+                    else ToolResult(result)
+                )
         except asyncio.TimeoutError:
-            return ToolResult(
+            result = ToolResult(
                 f"Error: Tool '{name}' timed out after {ceiling:.0f}s." + _hint,
                 failed=True,
             )
         except Exception as e:
-            return ToolResult(f"Error executing {name}: {str(e)}" + _hint, failed=True)
+            result = ToolResult(f"Error executing {name}: {str(e)}" + _hint, failed=True)
+        return await self._capture_output(result, invocation)
+
+    async def _capture_output(self, result: ToolResult, invocation: ToolInvocation) -> ToolResult:
+        store = self.output_store
+        if store is None or result.output_page or result.output_metadata or result.storage_error:
+            return result
+
+        def capture() -> ToolResult:
+            try:
+                metadata = store.save(
+                    str(result),
+                    session_key=invocation.context.session_key,
+                    tool_name=invocation.name,
+                    call_id=invocation.context.call_id,
+                    failed=result.failed,
+                )
+                return ToolResult(store.preview(str(result), metadata), failed=result.failed, output_metadata=metadata)
+            except Exception as exc:
+                # The action already happened. Storage errors must not turn a successful
+                # write/send into an apparent execution failure that invites a retry.
+                return ToolResult(
+                    store.unavailable_preview(str(result), failed=result.failed),
+                    failed=result.failed,
+                    storage_error=str(exc),
+                )
+
+        from pico.agent.tools.output_store import output_io
+        return await output_io(capture)
 
     async def execute_invocation(self, invocation: ToolInvocation) -> ToolExecution:
         started = time.perf_counter_ns()

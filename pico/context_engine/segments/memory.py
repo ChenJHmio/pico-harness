@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from pico.context_engine.base import AssemblyContext, Segment
 from pico.context_engine.segments import render
+from pico.memory_engine.backend import PersistentMemoryBackend
 from pico.tracing import semconv, trace
 
 if TYPE_CHECKING:
@@ -48,11 +49,21 @@ class MemorySegmentBuilder:
         # 合并 Host 直接读取和插件召回。召回发生硬失败时继续向上传播，
         # 让后端故障在 AgentLoop 暴露，而不是静默丢弃记忆。
         host = self._memory_store.get_memory_context(current_message=ctx.current_message)
+        persistent = []
+        if isinstance(self._backend, PersistentMemoryBackend):
+            persistent = await self._backend.persistent_memories(user_id=self._user_id)
         recall_hits = await self._recall(ctx.current_message)
+        pinned_ids = {hit.metadata.get("id") for hit in persistent if hit.metadata.get("id")}
+        recall_hits = [hit for hit in recall_hits if hit.metadata.get("id") not in pinned_ids]
         recall_bullets = render.render_recalled_memory(recall_hits)
+        agreements = render.render_recalled_memory(persistent)
+        if agreements:
+            agreements = "Persistent agreements (within the current scope):\n" + agreements
 
-        sections = [s for s in (host, recall_bullets) if s]
-        meta: dict[str, Any] = {"memory_hits": len(recall_hits)}
+        sections = [s for s in (host, agreements, recall_bullets) if s]
+        meta: dict[str, Any] = {"memory_hits": len(recall_hits) + len(persistent)}
+        if isinstance(self._backend, PersistentMemoryBackend):
+            meta["memory_persistent_hits"] = len(persistent)
         if not sections:
             return Segment(text="", meta=meta)
         return Segment(text="# Memory\n\n" + "\n\n".join(sections), meta=meta)

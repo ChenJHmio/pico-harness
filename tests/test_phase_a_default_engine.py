@@ -203,8 +203,9 @@ class TestSkillForgeRouterAssembly:
 
         system = assembled.messages[0]["content"]
         assert "local/release-helper" in assembled.metadata["injected_skill_ids"]
-        assert "Run " + str(skill_dir / "scripts" / "release.sh") in system
-        assert f"[the checklist]({skill_dir / 'references' / 'CHECKLIST.md'})" in system
+        normalized = system.replace("\\", "/")
+        assert "Run " + (skill_dir / "scripts" / "release.sh").as_posix() in normalized
+        assert f"[the checklist]({(skill_dir / 'references' / 'CHECKLIST.md').as_posix()})" in normalized
         assert "{baseDir}" not in system
 
     async def test_summary_mode_exposes_reference_without_body(

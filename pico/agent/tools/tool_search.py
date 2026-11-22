@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 # ``tools.tool_search.always_visible`` 配置可扩展此集合。
 DEFAULT_ALWAYS_VISIBLE: tuple[str, ...] = (
     "read_file",
+    "read_tool_result",
     "write_file",
     "edit_file",
     "list_dir",
